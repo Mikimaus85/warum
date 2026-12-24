@@ -1,0 +1,36 @@
+/* PDF-Dateien zum Drucken und Teilen */
+const PF = { m: ['Mathematik', [47, 79, 224]], p: ['Physik', [200, 66, 12]], c: ['Chemie', [11, 122, 91]], x: ['', [22, 32, 58]] };
+const PDFFARBEN = f => { const [r, g, b] = PF[f][1], h = q => `rgb(${[r, g, b].map(x => Math.round(x + (255 - x) * q)).join()})`; return { fach: h(0), 'fach-hell': h(.82), 'fach-mittel': h(.5), ink: '#16203a', zwei: '#e0a100', 'zwei-hell': '#fbeec4', leise: '#5d6785', linie: '#d5daea', papier: '#fff', auf: '#fff', gut: '#0b7a5b', schlecht: '#c22f3d' }; };
+const skript = u => new Promise((ok, nein) => { const s = document.createElement('script'); s.src = u; s.onload = ok; s.onerror = () => nein(new Error('Laden fehlgeschlagen')); document.head.append(s); });
+async function pdfNeu(titel, unter, fach) {
+  if (!window.jspdf) await skript('jspdf.umd.min.js'); if (typeof PDF_SCHRIFT === 'undefined') await skript('pdf-schrift.js');
+  const d = new jspdf.jsPDF({ unit: 'mm', format: 'a4', compress: true }); d.addFileToVFS('n.ttf', PDF_SCHRIFT.n); d.addFont('n.ttf', 'W', 'normal'); d.addFileToVFS('b.ttf', PDF_SCHRIFT.b); d.addFont('b.ttf', 'W', 'bold');
+  const o = { d, y: 20, fach, platz(h) { if (o.y + h > 280) { d.addPage(); o.y = 20; } }, luft(h = 3) { o.y += h; },
+    text(t, { g = 10.5, b = 0, c = [22, 32, 58], x = 18, br = 192 - x, nach = 2.5, zus = 0 } = {}) { t = String(t).replace(/[\u{1F000}-\u{1FFFF}\u{2600}-\u{26FF}\u{FE0F}]/gu, '').replace(/\*\*/g, ''); d.setFont('W', b ? 'bold' : 'normal'); d.setFontSize(g); d.setTextColor(...c); const h = g * .53, z = d.splitTextToSize(t, br); if (zus) o.platz(Math.min(60, z.length * h + zus)); for (const l of z) { o.platz(h); d.setFont('W', b ? 'bold' : 'normal'); d.setFontSize(g); d.setTextColor(...c); d.text(l, x, o.y + h * .7); o.y += h; } o.y += nach; },
+    kopf(t) { o.luft(3); o.text(t, { g: 13, b: 1, c: PF[fach][1], nach: 1.5, zus: 14 }); } };
+  if (PF[fach][0]) o.text(PF[fach][0], { g: 10, b: 1, c: PF[fach][1], nach: 1 }); o.text(titel, { g: 19, b: 1, nach: 2 }); if (unter) o.text(unter, { g: 11, c: [93, 103, 133], nach: 4 }); return o;
+}
+async function pdfFertig(o, name) {
+  const s = o.d.getNumberOfPages(); for (let i = 1; i <= s; i++) { o.d.setPage(i); o.d.setFont('W', 'normal'); o.d.setFontSize(8); o.d.setTextColor(93, 103, 133); o.d.text(`Warum? · ${ICH ? ICH.na + ' · ' : ''}${new Date().toLocaleDateString('de-DE')}`, 18, 290); o.d.text(`Seite ${i} von ${s}`, 192, 290, { align: 'right' }); }
+  const b = o.d.output('blob');
+  if (VORSCHAU) { const dl = window.claude && await window.claude.use('downloads').catch(() => null); if (!dl) { melde('PDF gibt es hier nicht. In der GitHub-Version funktioniert es.'); return; } dialog('<h2>PDF ist fertig</h2><div class="reihe"><button class="haupt" id="dls">Speichern</button><button data-zu>Schließen</button></div>'); $('#dls').onclick = () => dl.save({ filename: name.replace(/[^\p{L}\p{N} ._-]/gu, '').replace(/\s+/g, '_') + '.pdf', data: b }).then(() => $('#dlg').close()).catch(() => { }); return; }
+  const f = new File([b], name.replace(/[^\p{L}\p{N} ._-]/gu, '').replace(/\s+/g, '_') + '.pdf', { type: 'application/pdf' }), u = URL.createObjectURL(b); let teil = false; try { teil = navigator.canShare && navigator.canShare({ files: [f] }); } catch (e) { }
+  dialog(`<h2>PDF ist fertig</h2><p>${esc(f.name)}, ${s} ${s === 1 ? 'Seite' : 'Seiten'}</p><div class="reihe">${teil ? '<button class="haupt" data-pdf="t">Drucken oder teilen</button>' : ''}<a class="knopf" href="${u}" download="${esc(f.name)}">Speichern</a><button data-zu>Schließen</button></div>${teil ? '<p class="leise">Im nächsten Fenster findest du „Drucken“ und „In Dateien sichern“.</p>' : ''}`);
+  const t = $('#dlg [data-pdf]'); if (t) t.onclick = () => navigator.share({ files: [f] }).catch(() => { }); $('#dlg').addEventListener('close', () => setTimeout(() => URL.revokeObjectURL(u), 60000), { once: true });
+}
+async function bildAus(svg) { const i = new Image(); i.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg); await i.decode(); const c = document.createElement('canvas'); c.width = 1200; c.height = 720; const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, 1200, 720); x.drawImage(i, 0, 0, 1200, 720); return c.toDataURL('image/jpeg', .9); }
+async function pdfThema(th) {
+  const o = await pdfNeu(th.t, th.q, th.f); ['Die Idee', 'Und warum ist das so?', 'Noch tiefer'].forEach((k, i) => { o.kopf(k); o.text(th.w[i]); });
+  try { const g = grafikStandbild(th.g, PDFFARBEN(th.f)), b = await bildAus(g.svg); o.platz(78); o.d.addImage(b, 'JPEG', 45, o.y, 120, 72); o.y += 74; o.text(g.c, { g: 9, c: [93, 103, 133] }); } catch (e) { }
+  o.kopf('Beispiel'); o.text(th.b.f, { b: 1 }); th.b.s.forEach((s, i) => o.text(`${i + 1}.  ${s}`, { x: 22 })); o.kopf('Vorsicht, typischer Irrtum'); o.text(th.x); o.kopf('Merksatz'); o.text(th.m, { b: 1 }); o.kopf('Formeln'); th.fo.forEach(f => o.text(`${f[0]}:  ${f[1]}`)); await pdfFertig(o, th.t);
+}
+async function pdfBlatt(th, zahl = 10) {
+  const o = await pdfNeu('Übungsblatt: ' + th.t, 'Name: ______________________    Datum: ______________', th.f), l = [], se = new Set();
+  for (let i = 0; i < 300 && l.length < zahl; i++) { const a = (i < 60 ? th.u[i % th.u.length] : P(th.u))(); if (!se.has(a.f)) { se.add(a.f); l.push(a); } }
+  l.forEach((a, i) => { a.mix = a.o && mische(a.o); o.platz(a.o ? 34 : 32); o.text(`${i + 1}.  ${a.f}`, { nach: 1.5 }); if (a.o) a.mix.forEach(x => o.text('□  ' + x, { x: 25, g: 10, nach: .8 })); else { o.luft(14); o.text(`Antwort: ______________ ${a.e || ''}`, { x: 25, g: 10 }); } o.luft(3); });
+  o.d.addPage(); o.y = 20; o.kopf('Lösungen'); l.forEach((a, i) => { o.text(`${i + 1}.  ${wertText(a)}`, { b: 1, nach: 1, zus: 8 }); a.l.forEach(s => o.text(s, { x: 25, g: 9.5, nach: .6 })); o.luft(2); }); await pdfFertig(o, 'Uebungsblatt ' + th.t);
+}
+const pdfRec = (o, r) => { const th = thema(r.th); o.text(`${datum(r.t)}${th ? ' · ' + th.t : ''}`, { g: 8.5, c: [93, 103, 133], nach: .8, zus: 16 });
+  if (r.k === 't') { o.text(`Test: ${r.titel}`, { b: 1, g: 12, nach: 1 }); o.text(`${r.ok} von ${r.zahl} richtig, ${proz(r)} %`, { nach: 2 }); r.fr.forEach((x, i) => { o.text(`${i + 1}.  ${x.f}`, { b: 1, nach: .8, zus: 12 }); o.text(`Deine Antwort: ${x.antw == null ? 'keine' : x.antw}${x.gut ? '  ✓' : `  ✗   Richtig: ${x.ri}`}`, { x: 25, nach: .8 }); x.l.forEach(s => o.text(s, { x: 25, g: 9.5, nach: .5 })); o.luft(2); }); } else if (r.k === 'u') { o.text(r.f, { b: 1, nach: 1 }); o.text(`Deine Antwort: ${r.a}${r.ok ? '  ✓' : '  ✗'}`, { nach: 1 }); r.l.forEach(s => o.text(s, { x: 25, g: 9.5, nach: .6 })); } else if (r.k === 'c') r.ms.forEach(m => { o.text(m.r === 'user' ? 'Frage' : 'Antwort der KI', { g: 9, b: 1, nach: .5, zus: 8 }); o.text(m.x); }); else o.text(r.x); o.luft(4); };
+async function pdfBib(l, titel) { const o = await pdfNeu(titel, l.length + (l.length === 1 ? ' Eintrag' : ' Einträge'), 'x'); l.forEach(r => pdfRec(o, r)); await pdfFertig(o, titel); }
+async function pdfFormeln() { const o = await pdfNeu('Formelsammlung', 'Klasse 7 bis Studium', 'x'); for (const f of ['m', 'p', 'c']) { o.kopf(PF[f][0]); THEMEN.filter(t => t.f === f).forEach(t => { o.text(t.t, { b: 1, nach: .5, zus: 8 }); t.fo.forEach(x => o.text(`${x[0]}:  ${x[1]}`, { x: 24, nach: .8 })); o.luft(1.5); }); } await pdfFertig(o, 'Formelsammlung'); }
